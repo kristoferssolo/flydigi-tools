@@ -1,0 +1,29 @@
+[workspace]
+members = ["cli", "core", "ui"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+authors = ["Kristofers Solo <dev@kristofers.xyz>"]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/kristoferssolo/flydigi-tools"
+homepage = "https://github.com/kristoferssolo/flydigi-tools"
+keywords = ["gamepad", "controller", "hid", "linux", "flydigi"]
+categories = ["hardware-support", "command-line-utilities"]
+
+[workspace.dependencies]
+clap = "4.5"
+hidapi = "2.6"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+miette = { version = "7", features = ["fancy"] }
+# dev
+rstest = "0.26"
+claims = "0.8"
+
+[workspace.lints.clippy]
+nursery = "warn"
+pedantic = "warn"
+unwrap_used = "warn"

@@ -21,7 +21,7 @@ enum Commands {
         #[arg(short, long, help = "Device index from list output")]
         index: Option<usize>,
 
-        #[arg(short, long, help = "Probe feature reports 0x01-0x05")]
+        #[arg(short('P'), long, help = "Probe feature reports 0x01-0x05")]
         probe: bool,
     },
 }
@@ -62,21 +62,19 @@ fn run_list() -> Result<(), core::CoreError> {
     }
 
     println!(
-        "{:<6} | {:<6} | {:<30} | {:<30} | Path",
-        "VID", "PID", "Manufacturer", "Product"
+        "{:<4} | {:<6} | {:<6} | {:<30} | {:<30}",
+        "Idx", "VID", "PID", "Manufacturer", "Product"
     );
-    println!(
-        "-------+--------+--------------------------------+--------------------------------+--------------"
-    );
+    println!("-----+--------+--------+--------------------------------+---------------");
 
-    for dev in &devices {
+    for (i, dev) in devices.iter().enumerate() {
         println!(
-            "{:>4} | {:>4} | {:<30} | {:<30} | {}",
+            "{:<4} | {:<6} | {:<6} | {:<30} | {:<30}",
+            i,
             format!("0x{:04x}", dev.vendor_id),
             format!("0x{:04x}", dev.product_id),
             dev.manufacturer_string.as_deref().unwrap_or("N/A"),
-            dev.product_string.as_deref().unwrap_or("N/A"),
-            dev.path.display()
+            dev.product_string.as_deref().unwrap_or("N/A")
         );
     }
 

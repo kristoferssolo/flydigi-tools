@@ -14,4 +14,7 @@ pub enum CoreError {
 
     #[error("Device I/O error: {source}")]
     IoError { source: HidError },
+
+    #[error("{message}")]
+    InvalidArgument { message: String },
 }

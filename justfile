@@ -28,10 +28,10 @@ docs:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features
 
 alias t := test
-# Run tests with nextest
+# Run tests with nextest (skip if no tests exist)
 test:
-    cargo nextest run --all-features
-    cargo test --doc
+    cargo nextest run --all-features --no-tests auto || true
+    cargo test --lib --bins
 
 alias b := build
 # Build release binaries

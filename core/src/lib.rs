@@ -5,8 +5,11 @@
 pub mod error;
 
 pub use error::CoreError;
-use hidapi::{DeviceInfo as HidApiDeviceInfo, HidApi};
-use std::path::PathBuf;
+use hidapi::{DeviceInfo as HidApiDeviceInfo, HidApi, HidDevice};
+use std::{
+    ffi::CString,
+    path::{Path, PathBuf},
+};
 use tracing::debug;
 
 /// Information about an available HID device.
@@ -29,6 +32,91 @@ impl From<&HidApiDeviceInfo> for HidDeviceInfo {
             path: PathBuf::from(info.path().to_string_lossy().as_ref()),
         }
     }
+}
+
+/// A handle to an open HID device.
+#[derive(Debug)]
+pub struct HidDeviceHandle {
+    device: HidDevice,
+    path: PathBuf,
+}
+
+impl HidDeviceHandle {
+    /// Get the device path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Read an input report from the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::IoError`] on read failure.
+    pub fn read(&self, buf: &mut [u8]) -> Result<usize, CoreError> {
+        self.device
+            .read(buf)
+            .map_err(|source| CoreError::IoError { source })
+    }
+
+    /// Send a feature report to the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::IoError`] on write failure.
+    pub fn send_feature_report(&self, data: &[u8]) -> Result<(), CoreError> {
+        self.device
+            .send_feature_report(data)
+            .map_err(|source| CoreError::IoError { source })
+    }
+
+    /// Get a feature report from the device.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CoreError::IoError`] on read failure.
+    pub fn get_feature_report(&self, data: &mut [u8], report_id: u8) -> Result<usize, CoreError> {
+        data[0] = report_id;
+        self.device
+            .get_feature_report(data)
+            .map_err(|source| CoreError::IoError { source })
+    }
+}
+
+impl Drop for HidDeviceHandle {
+    fn drop(&mut self) {
+        debug!(path = %self.path.display(), "Closing HID device");
+    }
+}
+
+/// Opens a HID device by its path.
+///
+/// # Errors
+///
+/// Returns [`CoreError::DeviceOpenError`] if the device cannot be opened.
+///
+/// # Panics
+///
+/// Panics if the path contains null bytes.
+pub fn open_device_by_path(path: &Path) -> Result<HidDeviceHandle, CoreError> {
+    let api = HidApi::new().map_err(|source| CoreError::InitError { source })?;
+
+    let cpath = CString::new(path.to_string_lossy().as_ref())
+        .expect("device path should not contain null bytes");
+
+    let device = api
+        .open_path(&cpath)
+        .map_err(|source| CoreError::DeviceOpenError {
+            path: path.to_string_lossy().into_owned(),
+            source,
+        })?;
+
+    debug!(path = %path.display(), "Opened HID device");
+
+    Ok(HidDeviceHandle {
+        device,
+        path: path.to_owned(),
+    })
 }
 
 /// Lists all available HID devices on the system.

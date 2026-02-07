@@ -13,7 +13,9 @@ keywords = ["gamepad", "controller", "hid", "linux", "flydigi"]
 categories = ["hardware-support", "command-line-utilities"]
 
 [workspace.dependencies]
-clap = "4.5"
+core = { path = "core" }
+
+clap = { version = "4.5", features = ["derive"] }
 hidapi = "2.6"
 thiserror = "2"
 tracing = "0.1"

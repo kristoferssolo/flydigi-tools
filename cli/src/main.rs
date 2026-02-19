@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use miette::{Context, IntoDiagnostic};
 use std::path::PathBuf;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::EnvFilter;
@@ -26,7 +27,9 @@ enum Commands {
     },
 }
 
-fn main() {
+fn main() -> miette::Result<()> {
+    miette::set_panic_hook();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::builder()
@@ -38,23 +41,17 @@ fn main() {
     let args = Args::parse();
 
     match args.command {
-        Commands::List => {
-            if let Err(e) = run_list() {
-                eprintln!("Error: {e}");
-                std::process::exit(1);
-            }
-        }
-        Commands::Info { path, index, probe } => {
-            if let Err(e) = run_info(path, index, probe) {
-                eprintln!("Error: {e}");
-                std::process::exit(1);
-            }
-        }
+        Commands::List => run_list()?,
+        Commands::Info { path, index, probe } => run_info(path, index, probe)?,
     }
+
+    Ok(())
 }
 
-fn run_list() -> Result<(), core::CoreError> {
-    let devices = core::list_hid_devices()?;
+fn run_list() -> miette::Result<()> {
+    let devices = core::list_hid_devices()
+        .into_diagnostic()
+        .context("Failed to enumerate HID devices")?;
 
     if devices.is_empty() {
         println!("No HID devices found.");
@@ -81,35 +78,35 @@ fn run_list() -> Result<(), core::CoreError> {
     Ok(())
 }
 
-fn run_info(
-    path: Option<PathBuf>,
-    index: Option<usize>,
-    probe: bool,
-) -> Result<(), core::CoreError> {
-    let devices = core::list_hid_devices()?;
+fn run_info(path: Option<PathBuf>, index: Option<usize>, probe: bool) -> miette::Result<()> {
+    let devices = core::list_hid_devices()
+        .into_diagnostic()
+        .context("Failed to enumerate HID devices")?;
 
     if devices.is_empty() {
-        return Err(core::CoreError::InvalidArgument {
-            message: "No HID devices found".to_string(),
-        });
+        miette::bail!("No HID devices found");
     }
 
     let device_path = match (path, index) {
         (Some(p), _) => p,
         (None, Some(i)) if i < devices.len() => devices[i].path.clone(),
-        (None, Some(_)) => {
-            return Err(core::CoreError::InvalidArgument {
-                message: "Device index out of range".to_string(),
-            });
+        (None, Some(i)) => {
+            miette::bail!("Device index {i} out of range (0..{})", devices.len());
         }
         (None, None) => {
-            return Err(core::CoreError::InvalidArgument {
-                message: "Provide --path or --index".to_string(),
-            });
+            miette::bail!("Provide --path or --index to specify which device to open");
         }
     };
 
-    let handle = core::open_device_by_path(&device_path)?;
+    let handle = core::open_device_by_path(&device_path)
+        .into_diagnostic()
+        .with_context(|| {
+            format!(
+                "Failed to open device at {}\n\
+                 Hint: Check permissions. You may need to add a udev rule or use sudo.",
+                device_path.display()
+            )
+        })?;
 
     println!("Device: {}", device_path.display());
     println!("Opened successfully.");

@@ -18,7 +18,14 @@ struct Args {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    List,
+    List {
+        #[arg(long, help = "Filter by vendor ID (hex, e.g. 0x045e)")]
+        vid: Option<String>,
+
+        #[arg(short('P'), long, help = "Filter by product ID (hex, e.g. 0x028e)")]
+        pid: Option<String>,
+    },
+    Evdev,
     Info {
         #[arg(short, long, help = "Device path (e.g. /dev/hidraw0)")]
         path: Option<PathBuf>,
@@ -26,7 +33,7 @@ enum Commands {
         #[arg(short, long, help = "Device index from list output")]
         index: Option<usize>,
 
-        #[arg(short('P'), long, help = "Probe feature reports 0x01-0x05")]
+        #[arg(long, help = "Probe feature reports 0x01-0x05")]
         probe: bool,
     },
 }
@@ -52,20 +59,42 @@ fn main() -> miette::Result<()> {
         .init();
 
     match args.command {
-        Commands::List => run_list()?,
+        Commands::List { ref vid, ref pid } => run_list(vid.as_deref(), pid.as_deref())?,
+        Commands::Evdev => run_evdev()?,
         Commands::Info { path, index, probe } => run_info(path, index, probe)?,
     }
 
     Ok(())
 }
 
-fn run_list() -> miette::Result<()> {
+fn parse_hex_id(s: &str) -> Option<u16> {
+    let s = s.strip_prefix("0x").unwrap_or(s);
+    u16::from_str_radix(s, 16).ok()
+}
+
+fn run_list(vid_filter: Option<&str>, pid_filter: Option<&str>) -> miette::Result<()> {
+    let vid_num = vid_filter.and_then(parse_hex_id);
+    let pid_num = pid_filter.and_then(parse_hex_id);
+
     let devices = core::list_hid_devices()
         .into_diagnostic()
         .context("Failed to enumerate HID devices")?;
 
-    if devices.is_empty() {
-        println!("No HID devices found.");
+    let filtered = devices
+        .into_iter()
+        .filter(|d| {
+            let vid_match = vid_num.is_none_or(|v| d.vendor_id == v);
+            let pid_match = pid_num.is_none_or(|p| d.product_id == p);
+            vid_match && pid_match
+        })
+        .collect::<Vec<_>>();
+
+    if filtered.is_empty() {
+        if vid_filter.is_some() || pid_filter.is_some() {
+            println!("No HID devices matching filter.");
+        } else {
+            println!("No HID devices found.");
+        }
         return Ok(());
     }
 
@@ -75,7 +104,7 @@ fn run_list() -> miette::Result<()> {
     );
     println!("-----+--------+--------+--------------------------------+---------------");
 
-    for (i, dev) in devices.iter().enumerate() {
+    for (i, dev) in filtered.iter().enumerate() {
         println!(
             "{:<4} | {:<6} | {:<6} | {:<30} | {:<30}",
             i,
@@ -83,6 +112,72 @@ fn run_list() -> miette::Result<()> {
             format!("0x{:04x}", dev.product_id),
             dev.manufacturer_string.as_deref().unwrap_or("N/A"),
             dev.product_string.as_deref().unwrap_or("N/A")
+        );
+    }
+
+    Ok(())
+}
+
+fn run_evdev() -> miette::Result<()> {
+    let input_path = std::path::Path::new("/dev/input");
+    let entries = std::fs::read_dir(input_path)
+        .into_diagnostic()
+        .context("Failed to read /dev/input. Try running with sudo.")?;
+
+    let mut devices: Vec<(String, String, String, String)> = Vec::new();
+
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("event") {
+            continue;
+        }
+
+        let devname = std::fs::read_to_string(format!("/sys/class/input/{name}/device/name"))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+
+        let props =
+            std::fs::read(format!("/sys/class/input/{name}/device/uevent")).unwrap_or_default();
+        let props_str = String::from_utf8_lossy(&props);
+
+        let mut vid = String::from("N/A");
+        let mut pid = String::from("N/A");
+
+        for line in props_str.lines() {
+            if line.starts_with("PRODUCT=") {
+                let parts: Vec<&str> = line.split('=').nth(1).unwrap_or("").split('/').collect();
+                if parts.len() >= 2 {
+                    if let Ok(v) = u16::from_str_radix(parts[0], 16) {
+                        vid = format!("0x{v:04x}");
+                    }
+                    if let Ok(p) = u16::from_str_radix(parts[1], 16) {
+                        pid = format!("0x{p:04x}");
+                    }
+                }
+            }
+        }
+
+        devices.push((name, vid, pid, devname));
+    }
+
+    devices.sort_by(|a, b| a.0.cmp(&b.0));
+
+    if devices.is_empty() {
+        println!("No evdev devices found.");
+        return Ok(());
+    }
+
+    println!(
+        "{:<20} | {:<6} | {:<6} | {:<40}",
+        "Device", "VID", "PID", "Name"
+    );
+    println!("---------------------+--------+--------+-------------------------------------------");
+
+    for (dev, vid, pid, name) in &devices {
+        println!(
+            "{:<20} | {vid:<6} | {pid:<6} | {name:<40}",
+            format!("/dev/input/{}", dev)
         );
     }
 

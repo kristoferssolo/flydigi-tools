@@ -1,4 +1,4 @@
-use clap::{Parser, Subcommand};
+use clap::{ArgAction, Parser, Subcommand};
 use miette::{Context, IntoDiagnostic};
 use std::path::PathBuf;
 use tracing::level_filters::LevelFilter;
@@ -7,7 +7,11 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(name = "flydigi-tools")]
 #[command(author, version, about, long_about = None)]
+#[command(propagate_version = true)]
 struct Args {
+    #[arg(short, long, global = true, action = ArgAction::Count, help = "Increase verbosity (-v, -vv, -vvv)")]
+    verbose: u8,
+
     #[command(subcommand)]
     command: Commands,
 }
@@ -30,15 +34,22 @@ enum Commands {
 fn main() -> miette::Result<()> {
     miette::set_panic_hook();
 
+    let args = Args::parse();
+
+    let default_level = match args.verbose {
+        0 => LevelFilter::WARN,
+        1 => LevelFilter::INFO,
+        2 => LevelFilter::DEBUG,
+        _ => LevelFilter::TRACE,
+    };
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::builder()
-                .with_default_directive(LevelFilter::INFO.into())
+                .with_default_directive(default_level.into())
                 .from_env_lossy(),
         )
         .init();
-
-    let args = Args::parse();
 
     match args.command {
         Commands::List => run_list()?,

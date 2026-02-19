@@ -10,7 +10,7 @@ use std::{
     ffi::CString,
     path::{Path, PathBuf},
 };
-use tracing::debug;
+use tracing::{debug, info, trace};
 
 /// Information about an available HID device.
 #[derive(Debug, Clone)]
@@ -54,9 +54,12 @@ impl HidDeviceHandle {
     ///
     /// Returns [`CoreError::IoError`] on read failure.
     pub fn read(&self, buf: &mut [u8]) -> Result<usize, CoreError> {
-        self.device
+        let n = self
+            .device
             .read(buf)
-            .map_err(|source| CoreError::IoError { source })
+            .map_err(|source| CoreError::IoError { source })?;
+        trace!(path = %self.path.display(), bytes = n, "Read input report");
+        Ok(n)
     }
 
     /// Send a feature report to the device.
@@ -67,7 +70,9 @@ impl HidDeviceHandle {
     pub fn send_feature_report(&self, data: &[u8]) -> Result<(), CoreError> {
         self.device
             .send_feature_report(data)
-            .map_err(|source| CoreError::IoError { source })
+            .map_err(|source| CoreError::IoError { source })?;
+        trace!(path = %self.path.display(), len = data.len(), "Sent feature report");
+        Ok(())
     }
 
     /// Get a feature report from the device.
@@ -77,9 +82,12 @@ impl HidDeviceHandle {
     /// Returns [`CoreError::IoError`] on read failure.
     pub fn get_feature_report(&self, data: &mut [u8], report_id: u8) -> Result<usize, CoreError> {
         data[0] = report_id;
-        self.device
+        let n = self
+            .device
             .get_feature_report(data)
-            .map_err(|source| CoreError::IoError { source })
+            .map_err(|source| CoreError::IoError { source })?;
+        trace!(path = %self.path.display(), report_id, bytes = n, "Got feature report");
+        Ok(n)
     }
 }
 
@@ -99,6 +107,8 @@ impl Drop for HidDeviceHandle {
 ///
 /// Panics if the path contains null bytes.
 pub fn open_device_by_path(path: &Path) -> Result<HidDeviceHandle, CoreError> {
+    info!(path = %path.display(), "Opening HID device");
+
     let api = HidApi::new().map_err(|source| CoreError::InitError { source })?;
 
     let cpath = CString::new(path.to_string_lossy().as_ref())
@@ -110,8 +120,6 @@ pub fn open_device_by_path(path: &Path) -> Result<HidDeviceHandle, CoreError> {
             path: path.to_string_lossy().into_owned(),
             source,
         })?;
-
-    debug!(path = %path.display(), "Opened HID device");
 
     Ok(HidDeviceHandle {
         device,
@@ -128,6 +136,8 @@ pub fn open_device_by_path(path: &Path) -> Result<HidDeviceHandle, CoreError> {
 ///
 /// Returns [`CoreError::InitError`] if the HID API cannot be initialized.
 pub fn list_hid_devices() -> Result<Vec<HidDeviceInfo>, CoreError> {
+    info!("Enumerating HID devices");
+
     let api = HidApi::new().map_err(|source| CoreError::InitError { source })?;
 
     let devices: Vec<HidDeviceInfo> = api
@@ -141,11 +151,7 @@ pub fn list_hid_devices() -> Result<Vec<HidDeviceInfo>, CoreError> {
         })
         .collect();
 
-    debug!(count = devices.len(), "Enumerated HID devices");
-
-    if devices.is_empty() {
-        debug!("No HID devices found");
-    }
+    debug!(count = devices.len(), "Found HID devices");
 
     Ok(devices)
 }
